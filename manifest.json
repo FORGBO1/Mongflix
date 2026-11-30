@@ -1,0 +1,16 @@
+{
+  "name": "Mongflix",
+  "short_name": "Mongflix",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0416",
+  "theme_color": "#0b0416",
+  "icons": [
+    {
+      "src": "mongflix-icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
