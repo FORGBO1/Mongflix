@@ -266,8 +266,15 @@ img{display:block}
 .toolbar h2{min-width:0;flex:1;font-size:18px;letter-spacing:-.3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .close{margin-left:auto}
 .player{background:#000;z-index:40}
-.player .toolbar{background:var(--bg);padding-block:9px}
-#frameArea{flex:1;min-height:0;min-width:0;overflow:hidden}
+.player .toolbar{background:var(--bg);padding-block:9px;gap:10px}
+.player .toolbar .close{margin-left:0}
+.playerStage{position:relative;flex:1;min-height:0;min-width:0}
+#playerStatus{
+  pointer-events:none;position:absolute;top:12px;left:50%;transform:translateX(-50%);
+  width:max-content;max-width:90%;text-align:center;border-radius:12px;padding:8px 14px;
+  background:rgba(33,30,44,.94);color:#f1edff;font-size:14px;
+}
+#frameArea{position:absolute;inset:0;overflow:hidden}
 .player iframe{display:block;width:100%;height:100%;border:0;background:#000}
 .episodeList{flex:1;overflow-y:auto;overscroll-behavior:contain}
 .detailBody{margin:auto;padding:24px var(--edge);max-width:820px}
@@ -329,7 +336,7 @@ img{display:block}
   .tabs{order:0;width:auto;gap:16px}
   .hero{min-height:250px}
   .player{flex-direction:row-reverse}
-  .player .toolbar{width:56px;align-items:flex-start;padding:8px 6px;border:0;background:black}
+  .player .toolbar{width:56px;flex-direction:column-reverse;justify-content:flex-end;align-items:flex-start;padding:8px 6px;border:0;background:black}
   .player .toolbar h2{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
   .secureGate{align-items:flex-start}
   .secureContent{min-height:0;display:grid;grid-template-columns:1fr auto;width:min(100%,610px);gap:3px 18px;justify-items:center}
@@ -442,14 +449,20 @@ img{display:block}
 <section class="overlay player" id="player" role="dialog" aria-modal="true" aria-labelledby="playerTitle" hidden>
   <header class="toolbar">
     <h2 id="playerTitle"></h2>
+    <button class="iconButton" id="playerRetry" aria-label="Reload video" title="Reload video">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10a8 8 0 1 0-.8 6"/></svg>
+    </button>
     <button class="iconButton close" id="playerClose" aria-label="Close player">
       <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
     </button>
   </header>
-  <div id="frameArea"></div>
+  <div class="playerStage">
+    <div id="frameArea"></div>
+    <div id="playerStatus" role="status" hidden></div>
+  </div>
 </section>
 <template id="playerTemplate">
-  <!-- Keep playback inside this view. No new tabs, forms, top-level redirects or fullscreen takeovers. -->
+  <!-- Standalone browsers need the sandbox. The app enforces navigation in WKWebView. -->
   <iframe id="frame" title="Video player" sandbox="allow-scripts allow-same-origin"
           allow="autoplay; encrypted-media; fullscreen 'none'"></iframe>
 </template>
@@ -477,6 +490,9 @@ let searchTimer;
 let browseVersion=0;
 let detailsVersion=0;
 let playerOpener=null;
+let playerURL="";
+let playerTimer;
+const playerStatus=$("playerStatus");
 let detailOpener=null;
 const topTitles=new Map();
 const catalogURL="https://v3-cinemeta.strem.io";
@@ -936,14 +952,53 @@ function openPlayer(item,opener,episode){
   player.hidden=false;
   syncLayers();
   playerClose.focus({preventScroll:true});
-  const frame=$("playerTemplate").content.firstElementChild.cloneNode(true);
-  frame.title=title;
-  frame.src="https://vidfast.pro/"+path+"?autoPlay=true";
-  $("frameArea").replaceChildren(frame);
+  playerURL="https://vidfast.pro/"+path+"?autoPlay=true";
+  loadVideo();
 }
+
+function loadVideo(){
+  if(player.hidden || !playerURL)return;
+  clearTimeout(playerTimer);
+  const frame=$("playerTemplate").content.firstElementChild.cloneNode(true);
+  const native=window.mongflixNativePlayer===true && location.protocol==="file:";
+  if(native)frame.removeAttribute("sandbox");
+  frame.title=$("playerTitle").textContent;
+  playerStatus.textContent="Loading player…";
+  playerStatus.hidden=false;
+  frame.onload=()=>{
+    if(!frame.isConnected)return;
+    playerStatus.hidden=true;
+  };
+  frame.onerror=()=>{
+    if(!frame.isConnected)return;
+    clearTimeout(playerTimer);
+    playerStatus.textContent="Can’t load the video. Tap ↻ to retry.";
+    playerStatus.hidden=false;
+  };
+  frame.src=playerURL;
+  $("frameArea").replaceChildren(frame);
+  playerTimer=setTimeout(()=>{
+    if(!frame.isConnected)return;
+    playerStatus.textContent="Still waiting? Tap ↻ to reload.";
+    playerStatus.hidden=false;
+    playerTimer=setTimeout(()=>{playerStatus.hidden=true;},7000);
+  },18000);
+}
+$("playerRetry").onclick=loadVideo;
+
+window.addEventListener("message",event=>{
+  const frame=$("frame");
+  if(!frame || event.source!==frame.contentWindow || event.data?.type!=="mongflix-playing")return;
+  clearTimeout(playerTimer);
+  playerStatus.hidden=true;
+  frame.dataset.playing="true";
+});
 
 function closePlayer(fromBack=false){
   if(player.hidden)return;
+  clearTimeout(playerTimer);
+  playerStatus.hidden=true;
+  playerURL="";
   // Removing the entire browsing context also stops audio and discards frame history.
   $("frameArea").replaceChildren();
   player.hidden=true;

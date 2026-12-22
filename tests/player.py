@@ -37,6 +37,11 @@ with sync_playwright() as p:
     page.wait_for_selector('#intro',state='hidden')
     page.tap('#featuredPlay')
     f=page.frame_locator('#frame')
+    assert page.locator('#frame').get_attribute("sandbox")=="allow-scripts allow-same-origin"
+    first_frame=page.query_selector('#frame')
+    page.tap('#playerRetry')
+    assert not first_frame.evaluate('el=>el.isConnected')
+    assert page.locator('#frame').get_attribute("src").endswith('/movie/tt0000000?autoPlay=true')
     f.locator('#control').tap()
     f.locator('#unmute').tap()
     f.locator('a').tap()
@@ -77,7 +82,12 @@ with sync_playwright() as p:
         page.wait_for_timeout(100)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert page.locator('#openSearch').bounding_box()['x'] < w
+    # Only the native app, which enforces navigation itself, uses the unrestricted frame.
+    page.evaluate("window.mongflixNativePlayer=true")
     page.tap('#featuredPlay')
+    assert page.locator('#frame').get_attribute('sandbox') is None
+    f.locator('video').evaluate("v=>v.dispatchEvent(new Event('playing'))")
+    page.wait_for_selector('#frame[data-playing="true"]')
     page.evaluate('window.dispatchEvent(new Event("pagehide"))')
     assert page.locator('#secureGate').is_visible() and not page.locator('#frame').count()
     assert not errors,errors

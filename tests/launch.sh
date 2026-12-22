@@ -13,9 +13,11 @@ print(phone["udid"])
 xcrun simctl boot "$device"
 trap 'xcrun simctl shutdown "$device" || true' EXIT
 
+# The device build is already packaged. Only the simulator includes this check.
+cat tests/PlaybackCheck.swift >> Mongflix/AppDelegate.swift
 xcodebuild -quiet -project Mongflix.xcodeproj -scheme Mongflix \
   -configuration Release -sdk iphonesimulator -destination "id=$device" \
-  -derivedDataPath sim-build CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath sim-build CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=MONGFLIX_PLAYBACK_TEST build
 simapp=sim-build/Build/Products/Release-iphonesimulator/Mongflix.app
 cmp index.html "$simapp/WebAssets/index.html"
 # Only this temporary simulator bundle uses an ad hoc signature.
@@ -29,7 +31,23 @@ for attempt in 1 2 3 4 5; do
   xcrun simctl io "$device" screenshot "$RUNNER_TEMP/launch.png"
   if "$RUNNER_TEMP/check-launch" "$RUNNER_TEMP/launch.png"; then
     echo "PASS iPhone simulator rendered the Mongflix passcode screen"
-    exit 0
+    # Relaunch and use the same app UI with an open-licensed test movie.
+    xcrun simctl launch --terminate-running-process "$device" com.mongflix.custom --check-playback
+    result="$(xcrun simctl get_app_container "$device" com.mongflix.custom data)/Documents/player-check.txt"
+    for tick in {1..30}; do
+      if [[ -s "$result" ]]; then
+        case "$(cat "$result")" in
+          playing) echo "PASS embedded video fired the playing event in WKWebView" ;;
+          loaded) echo "::warning::Player document loaded but live video playback was not confirmed" ;;
+          waiting) echo "::warning::The live player did not finish loading within the test window" ;;
+          *) echo "::error::The app did not open the native player"; exit 1 ;;
+        esac
+        exit 0
+      fi
+      sleep 2
+    done
+    echo "::error::Timed out waiting for the player test"
+    exit 1
   fi
 done
 echo "::error::The passcode screen was not visible in the simulator."

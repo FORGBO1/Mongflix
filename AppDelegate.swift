@@ -19,7 +19,13 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
         view.backgroundColor = UIColor(red: 13/255, green: 11/255, blue: 20/255, alpha: 1)
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        // A player is created only after the user chooses a movie or episode.
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.userContentController.addUserScript(WKUserScript(
+            source: "window.mongflixNativePlayer = true;",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true
+        ))
         config.userContentController.addUserScript(WKUserScript(
             source: Self.inlinePlayback, injectionTime: .atDocumentStart, forMainFrameOnly: false
         ))
@@ -107,6 +113,9 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
         launchTimeout?.cancel()
         launchPanel.isHidden = true
         webView.isHidden = false
+        #if MONGFLIX_PLAYBACK_TEST && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--check-playback") { checkPlayback() }
+        #endif
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -145,19 +154,38 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
             return
         }
 
-        // Restrict frame documents, not CDN requests for streams, subtitles or artwork.
+        // A player can embed another secure player on a different host.
+        // Still reject new windows, links, forms, downloads and app URL schemes.
+        switch action.navigationType {
+        case .linkActivated, .formSubmitted, .formResubmitted:
+            decisionHandler(.cancel)
+            return
+        default:
+            break
+        }
+        if #available(iOS 14.5, *), action.shouldPerformDownload {
+            decisionHandler(.cancel)
+            return
+        }
         let host = url.host?.lowercased() ?? ""
-        let isPlayer = url.scheme == "https" && (host == "vidfast.pro" || host.hasSuffix(".vidfast.pro"))
-        let isEmpty = url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc"
-        let isLink = action.navigationType == .linkActivated || action.navigationType == .formSubmitted
-            || action.navigationType == .formResubmitted
-        decisionHandler(!isLink && (isPlayer || isEmpty) ? .allow : .cancel)
+        let provider = ["vidfast.pro", "vidfast.vc"].contains {
+            host == $0 || host.hasSuffix("." + $0)
+        }
+        let secureFrame = url.scheme == "https" && (provider || !action.sourceFrame.isMainFrame)
+        let emptyFrame = url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc"
+        decisionHandler(secureFrame || emptyFrame ? .allow : .cancel)
     }
 
     // Player scripts create video elements after the initial frame has loaded.
     private static let inlinePlayback = #"""
     (() => {
       if (window === window.top) return;
+      // Only signal actual video playback. A frame load can also be an error page.
+      document.addEventListener('playing', event => {
+        if (event.target instanceof HTMLVideoElement) {
+          window.top.postMessage({type: 'mongflix-playing'}, '*');
+        }
+      }, true);
       function keepInline(video) {
         if (!video.playsInline) video.playsInline = true;
       }
