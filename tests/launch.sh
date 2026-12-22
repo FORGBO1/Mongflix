@@ -10,8 +10,8 @@ runtime,phone=max(phones, key=lambda pair: tuple(map(int,pair[0].split("iOS-")[1
 print(phone["name"],runtime,file=sys.stderr)
 print(phone["udid"])
 ')
-xcrun simctl boot "$device"
-trap 'xcrun simctl shutdown "$device" || true' EXIT
+# Compile before starting the simulator so its first launch has the runner to itself.
+xcrun swiftc tests/CheckLaunch.swift -o "$RUNNER_TEMP/check-launch"
 
 # The device build is already packaged. Only the simulator includes this check.
 cat tests/PlaybackCheck.swift >> Mongflix/AppDelegate.swift
@@ -22,11 +22,16 @@ simapp=sim-build/Build/Products/Release-iphonesimulator/Mongflix.app
 cmp index.html "$simapp/WebAssets/index.html"
 # Only this temporary simulator bundle uses an ad hoc signature.
 codesign --force --sign - "$simapp"
+xcrun simctl boot "$device"
+trap 'xcrun simctl shutdown "$device" || true' EXIT
 xcrun simctl bootstatus "$device"
 xcrun simctl install "$device" "$simapp"
 xcrun simctl launch "$device" com.mongflix.custom
-xcrun swiftc tests/CheckLaunch.swift -o "$RUNNER_TEMP/check-launch"
-for attempt in 1 2 3 4 5; do
+for attempt in {1..8}; do
+  if [[ "$attempt" == 5 ]]; then
+    echo "Retrying a cold simulator launch"
+    xcrun simctl launch --terminate-running-process "$device" com.mongflix.custom
+  fi
   sleep 4
   xcrun simctl io "$device" screenshot "$RUNNER_TEMP/launch.png"
   if "$RUNNER_TEMP/check-launch" "$RUNNER_TEMP/launch.png"; then
@@ -38,6 +43,7 @@ for attempt in 1 2 3 4 5; do
       if [[ -s "$result" ]]; then
         case "$(cat "$result")" in
           playing) echo "PASS embedded video fired the playing event in WKWebView" ;;
+          http-[0-9][0-9][0-9]) echo "::warning::Embedded player returned $(cat "$result") in WKWebView. Playback not confirmed." ;;
           loaded) echo "::warning::Player document loaded but live video playback was not confirmed" ;;
           waiting) echo "::warning::The live player did not finish loading within the test window" ;;
           *) echo "::error::The app did not open the native player"; exit 1 ;;

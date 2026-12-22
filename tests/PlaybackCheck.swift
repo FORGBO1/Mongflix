@@ -27,6 +27,7 @@ extension MongflixViewController {
           if (!f) return 'no-frame';
           if (f.hasAttribute('sandbox')) return 'sandboxed';
           if (f.dataset.playing==='true') return 'playing';
+          if (/^[0-9]{3}$/.test(f.dataset.httpStatus)) return 'http-'+f.dataset.httpStatus;
           return f.dataset.loaded==='true' ? 'loaded' : 'waiting';
         })()
         """#

@@ -945,7 +945,7 @@ $("detailClose").onclick=()=>closeDetails();
 function embedURL(item,episode){
   const id=encodeURIComponent(item.id);
   const path=episode ? "/tv/"+id+"/"+Number(episode.season)+"/"+Number(episode.episode) : "/movie/"+id;
-  return playerOrigin+path+"?autoPlay=true";
+  return playerOrigin+path;
 }
 
 function openPlayer(item,opener,episode){
@@ -962,7 +962,19 @@ function openPlayer(item,opener,episode){
   loadVideo();
 }
 
-function loadVideo(){
+function playerResponse(url,status){
+  const frame=$("frame");
+  if(!frame || frame.src!==url || frame.dataset.playing==="true")return;
+  frame.dataset.httpStatus=String(status);
+  if(status<400)return;
+  clearTimeout(playerTimer);
+  const reason=status===403 ? "The player refused this request" :
+    status===404 ? "This title is unavailable" : "The player couldn’t load";
+  playerStatus.textContent=reason+" ("+status+"). Tap ↻ to retry.";
+  playerStatus.hidden=false;
+}
+
+function loadVideo(autoplay=true){
   if(player.hidden || !playerURL)return;
   clearTimeout(playerTimer);
   const frame=$("playerTemplate").content.firstElementChild.cloneNode(true);
@@ -972,7 +984,7 @@ function loadVideo(){
   playerStatus.textContent="Loading player…";
   playerStatus.hidden=false;
   frame.onload=()=>{
-    if(!frame.isConnected)return;
+    if(!frame.isConnected || Number(frame.dataset.httpStatus)>=400)return;
     playerStatus.hidden=true;
   };
   frame.onerror=()=>{
@@ -981,7 +993,7 @@ function loadVideo(){
     playerStatus.textContent="Can’t load the video. Tap ↻ to retry.";
     playerStatus.hidden=false;
   };
-  frame.src=playerURL;
+  frame.src=autoplay ? playerURL+"?autoPlay=true" : playerURL;
   $("frameArea").replaceChildren(frame);
   playerTimer=setTimeout(()=>{
     if(!frame.isConnected)return;
@@ -990,7 +1002,8 @@ function loadVideo(){
     playerTimer=setTimeout(()=>{playerStatus.hidden=true;},7000);
   },18000);
 }
-$("playerRetry").onclick=loadVideo;
+// If automatic playback stalls, load the plain embed so the user can start it manually.
+$("playerRetry").onclick=()=>loadVideo(false);
 
 window.addEventListener("message",event=>{
   const frame=$("frame");

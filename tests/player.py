@@ -35,15 +35,18 @@ with sync_playwright() as p:
     for d in re.search('const PASSCODE="(.*?)"',(assets/'index.html').read_text())[1]: page.tap('[data-digit="'+d+'"]')
     page.wait_for_selector('#hero:visible')
     page.wait_for_selector('#intro',state='hidden')
-    assert page.evaluate("embedURL({id:550})")=="https://player.vidfast.vc/movie/550?autoPlay=true"
-    assert page.evaluate("embedURL({id:1399},{season:1,episode:1})")=="https://player.vidfast.vc/tv/1399/1/1?autoPlay=true"
+    assert page.evaluate("embedURL({id:550})")=="https://player.vidfast.vc/movie/550"
+    assert page.evaluate("embedURL({id:1399},{season:1,episode:1})")=="https://player.vidfast.vc/tv/1399/1/1"
     page.tap('#featuredPlay')
     f=page.frame_locator('#frame')
     assert page.locator('#frame').get_attribute("sandbox")=="allow-scripts allow-same-origin"
     first_frame=page.query_selector('#frame')
+    assert first_frame.get_attribute('src')=='https://player.vidfast.vc/movie/tt0000000?autoPlay=true'
+    page.evaluate("playerResponse(document.getElementById('frame').src,403)")
+    assert '403' in page.locator('#playerStatus').inner_text()
     page.tap('#playerRetry')
     assert not first_frame.evaluate('el=>el.isConnected')
-    assert page.locator('#frame').get_attribute("src")=='https://player.vidfast.vc/movie/tt0000000?autoPlay=true'
+    assert page.locator('#frame').get_attribute('src')=='https://player.vidfast.vc/movie/tt0000000'
     f.locator('#control').tap()
     f.locator('#unmute').tap()
     f.locator('a').tap()

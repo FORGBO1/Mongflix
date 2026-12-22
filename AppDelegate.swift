@@ -94,10 +94,13 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
             return
         }
         let timeout = DispatchWorkItem { [weak self] in
-            self?.showFailure("Mongflix took too long to open.")
+            // Let a slow first render finish even after offering a retry.
+            self?.status.text = "Mongflix is taking longer to open."
+            self?.retry.isHidden = false
         }
         launchTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+        appView.isHidden = false
         appView.loadFileURL(page, allowingReadAccessTo: assets)
     }
 
@@ -172,6 +175,19 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
         let secureFrame = url.scheme == "https" && (provider || !action.sourceFrame.isMainFrame)
         let emptyFrame = url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc"
         decisionHandler(secureFrame || emptyFrame ? .allow : .cancel)
+    }
+
+    // WebKit fires iframe.onload even for a provider error document. Only relay
+    // the status of the selected movie/episode, never other requests or headers.
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        defer { decisionHandler(.allow) }
+        guard !response.isForMainFrame, let http = response.response as? HTTPURLResponse,
+              let url = http.url, url.scheme == "https", url.host == "player.vidfast.vc",
+              url.path.hasPrefix("/movie/") || url.path.hasPrefix("/tv/"),
+              let data = try? JSONEncoder().encode(url.absoluteString),
+              let source = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("playerResponse(\(source), \(http.statusCode))")
     }
 
     // Player scripts create video elements after the initial frame has loaded.
