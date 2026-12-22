@@ -1,0 +1,61 @@
+name: Build Mongflix IPA
+on:
+  push:
+    branches: [build-mongflix-ipa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stage the Xcode project from the repository files
+        run: |
+          set -euo pipefail
+          mkdir -p Mongflix.xcodeproj/xcshareddata/xcschemes
+          cp project.pbxproj Mongflix.xcodeproj/
+          cp Mongflix.xcscheme Mongflix.xcodeproj/xcshareddata/xcschemes/
+          mkdir -p Mongflix/WebAssets Mongflix/Assets.xcassets/AppIcon.appiconset
+          cp AppDelegate.swift Info.plist Mongflix/
+          cp index.html manifest.json mongflix-*.png mongflix-logo.svg Mongflix/WebAssets/
+          cp Contents.json Icon-*.png Mongflix/Assets.xcassets/AppIcon.appiconset/
+          echo '{"info":{"author":"xcode","version":1}}' > Mongflix/Assets.xcassets/Contents.json
+
+      - name: Compile the unsigned device app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project Mongflix.xcodeproj -scheme Mongflix \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+      - name: Verify and package the IPA
+        run: |
+          set -euo pipefail
+          mkdir -p Payload
+          ditto build/Build/Products/Release-iphoneos/Mongflix.app Payload/Mongflix.app
+          app=Payload/Mongflix.app
+          test -x "$app/Mongflix"
+          xcrun lipo "$app/Mongflix" -verify_arch arm64
+          plutil -lint "$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.mongflix.custom
+          cmp index.html "$app/WebAssets/index.html"
+          test -s "$app/Assets.car" || test -s "$app/AppIcon60x60@2x.png"
+          zip -qry Mongflix-unsigned.ipa Payload
+          unzip -tq Mongflix-unsigned.ipa
+          shasum -a 256 Mongflix-unsigned.ipa
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mongflix-unsigned-IPA
+          path: Mongflix-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
