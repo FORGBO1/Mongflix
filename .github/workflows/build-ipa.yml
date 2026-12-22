@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,7 +34,7 @@ jobs:
           xcodebuild -version
           xcodebuild -project Mongflix.xcodeproj -scheme Mongflix \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
       - name: Verify and package the IPA
         run: |
@@ -44,6 +44,14 @@ jobs:
           app=Payload/Mongflix.app
           test -x "$app/Mongflix"
           xcrun lipo "$app/Mongflix" -verify_arch arm64
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature"
+          xcrun otool -l "$app/Mongflix" > "$RUNNER_TEMP/load-commands.txt"
+          if grep -q 'cmd LC_CODE_SIGNATURE' "$RUNNER_TEMP/load-commands.txt"; then
+            echo "::error::Unexpected signature in the Mongflix executable"
+            exit 1
+          fi
+          echo "Verified unsigned arm64 executable"
           plutil -lint "$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.mongflix.custom
           cmp index.html "$app/WebAssets/index.html"
@@ -54,8 +62,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Mongflix-unsigned-IPA
           path: Mongflix-unsigned.ipa
           if-no-files-found: error
-          compression-level: 0
+          archive: false
           retention-days: 7
