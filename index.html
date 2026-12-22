@@ -464,7 +464,7 @@ img{display:block}
 <template id="playerTemplate">
   <!-- Standalone browsers need the sandbox. The app enforces navigation in WKWebView. -->
   <iframe id="frame" title="Video player" sandbox="allow-scripts allow-same-origin"
-          allow="autoplay; encrypted-media; fullscreen 'none'"></iframe>
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen 'none'"></iframe>
 </template>
 
 <script>
@@ -495,6 +495,7 @@ let playerTimer;
 const playerStatus=$("playerStatus");
 let detailOpener=null;
 const topTitles=new Map();
+const playerOrigin="https://player.vidfast.vc";
 const catalogURL="https://v3-cinemeta.strem.io";
 // Fixed six-digit app-local PIN. A web-only lock is not strong security against code tampering.
 const PASSCODE="235689";
@@ -941,10 +942,15 @@ function closeDetails(fromBack=false){
 }
 $("detailClose").onclick=()=>closeDetails();
 
+function embedURL(item,episode){
+  const id=encodeURIComponent(item.id);
+  const path=episode ? "/tv/"+id+"/"+Number(episode.season)+"/"+Number(episode.episode) : "/movie/"+id;
+  return playerOrigin+path+"?autoPlay=true";
+}
+
 function openPlayer(item,opener,episode){
   if(!isUnlocked || !player.hidden)return;
-  const id=encodeURIComponent(item.id);
-  const path=episode ? "tv/"+id+"/"+Number(episode.season)+"/"+Number(episode.episode) : "movie/"+id;
+  const url=embedURL(item,episode);
   const title=cleanText(item.name)+(episode ? " · S"+episode.season+" E"+episode.episode : "");
   playerOpener=opener;
   history.pushState({type:"player"},"");
@@ -952,7 +958,7 @@ function openPlayer(item,opener,episode){
   player.hidden=false;
   syncLayers();
   playerClose.focus({preventScroll:true});
-  playerURL="https://vidfast.pro/"+path+"?autoPlay=true";
+  playerURL=url;
   loadVideo();
 }
 
@@ -988,7 +994,7 @@ $("playerRetry").onclick=loadVideo;
 
 window.addEventListener("message",event=>{
   const frame=$("frame");
-  if(!frame || event.source!==frame.contentWindow || event.data?.type!=="mongflix-playing")return;
+  if(!frame || event.source!==frame.contentWindow || event.origin!==playerOrigin || event.data?.type!=="mongflix-playing")return;
   clearTimeout(playerTimer);
   playerStatus.hidden=true;
   frame.dataset.playing="true";

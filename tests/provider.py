@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 
 for label, url in [
     ('Catalog', 'https://v3-cinemeta.strem.io/meta/movie/tt1254207.json'),
-    ('Player', 'https://vidfast.pro/movie/tt1254207?autoPlay=true'),
+    ('Player', 'https://player.vidfast.vc/movie/tt1254207?autoPlay=true'),
 ]:
     try:
         with urlopen(url, timeout=12) as response:

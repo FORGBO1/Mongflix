@@ -7,7 +7,7 @@ errors=[]
 def route(r):
     u=r.request.url
     if u.startswith('file:'): return r.continue_()
-    if u.startswith('https://vidfast.pro/'):
+    if u.startswith('https://player.vidfast.vc/'):
         return r.fulfill(content_type='text/html',body="""<style>body{color:white;background:#20202b}button{padding:26px}</style>
         <button id="control" onclick="window.open('https://ads.invalid');this.textContent='Paused'">Pause</button>
         <button id="unmute" onclick="try{top.location='https://ads.invalid'}catch(e){}this.textContent='Unmuted'">Unmute</button>
@@ -35,13 +35,15 @@ with sync_playwright() as p:
     for d in re.search('const PASSCODE="(.*?)"',(assets/'index.html').read_text())[1]: page.tap('[data-digit="'+d+'"]')
     page.wait_for_selector('#hero:visible')
     page.wait_for_selector('#intro',state='hidden')
+    assert page.evaluate("embedURL({id:550})")=="https://player.vidfast.vc/movie/550?autoPlay=true"
+    assert page.evaluate("embedURL({id:1399},{season:1,episode:1})")=="https://player.vidfast.vc/tv/1399/1/1?autoPlay=true"
     page.tap('#featuredPlay')
     f=page.frame_locator('#frame')
     assert page.locator('#frame').get_attribute("sandbox")=="allow-scripts allow-same-origin"
     first_frame=page.query_selector('#frame')
     page.tap('#playerRetry')
     assert not first_frame.evaluate('el=>el.isConnected')
-    assert page.locator('#frame').get_attribute("src").endswith('/movie/tt0000000?autoPlay=true')
+    assert page.locator('#frame').get_attribute("src")=='https://player.vidfast.vc/movie/tt0000000?autoPlay=true'
     f.locator('#control').tap()
     f.locator('#unmute').tap()
     f.locator('a').tap()
@@ -67,7 +69,7 @@ with sync_playwright() as p:
     page.locator('.movie').first.tap()
     page.select_option('.seasonSelect','2')
     page.tap('.episodeBtn')
-    assert '/tv/tt0000000/2/4?' in page.locator('#frame').get_attribute('src')
+    assert page.locator('#frame').get_attribute('src')=='https://player.vidfast.vc/tv/tt0000000/2/4?autoPlay=true'
     page.tap('#playerClose')
     page.wait_for_timeout(150)
     assert page.locator('.seasonSelect').input_value()=='2'

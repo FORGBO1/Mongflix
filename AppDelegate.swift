@@ -168,9 +168,7 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
             return
         }
         let host = url.host?.lowercased() ?? ""
-        let provider = ["vidfast.pro", "vidfast.vc"].contains {
-            host == $0 || host.hasSuffix("." + $0)
-        }
+        let provider = host == "player.vidfast.vc"
         let secureFrame = url.scheme == "https" && (provider || !action.sourceFrame.isMainFrame)
         let emptyFrame = url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc"
         decisionHandler(secureFrame || emptyFrame ? .allow : .cancel)
