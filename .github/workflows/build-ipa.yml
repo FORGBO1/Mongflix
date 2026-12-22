@@ -66,3 +66,17 @@ jobs:
           if-no-files-found: error
           archive: false
           retention-days: 7
+
+  player-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test playback controls, layout and pop-up blocking with a simulated player
+        run: |
+          python3 -m venv "$RUNNER_TEMP/player-tests"
+          source "$RUNNER_TEMP/player-tests/bin/activate"
+          python -m pip install --quiet playwright==1.56.0
+          python tests/player.py
