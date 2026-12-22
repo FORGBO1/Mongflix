@@ -8,18 +8,15 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
     private let assets = Bundle.main.bundleURL.appendingPathComponent("WebAssets", isDirectory: true)
     private var page: URL { assets.appendingPathComponent("index.html") }
 
+    private let status = UILabel()
+    private let retry = UIButton(type: .system)
+    private let launchPanel = UIStackView()
+    private var launchTimeout: DispatchWorkItem?
+    private var appView: WKWebView!
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 13/255, green: 11/255, blue: 20/255, alpha: 1)
-        guard FileManager.default.fileExists(atPath: page.path) else {
-            let label = UILabel(frame: view.bounds)
-            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            label.textAlignment = .center
-            label.text = "Mongflix is missing its web assets."
-            view.addSubview(label)
-            return
-        }
-
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -28,6 +25,7 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
         ))
 
         let webView = WKWebView(frame: .zero, configuration: config)
+        appView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsLinkPreview = false
@@ -46,19 +44,84 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
             webView.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
         ])
 
-        // Install filters before the first document can create a player.
-        WKContentRuleListStore.default().compileContentRuleList(
+        status.textColor = .white
+        status.textAlignment = .center
+        status.numberOfLines = 0
+        status.font = .preferredFont(forTextStyle: .headline)
+        retry.setTitle("Try again", for: .normal)
+        retry.tintColor = UIColor(red: 0.78, green: 0.67, blue: 1, alpha: 1)
+        retry.addTarget(self, action: #selector(loadApp), for: .touchUpInside)
+        launchPanel.axis = .vertical
+        launchPanel.spacing = 12
+        launchPanel.addArrangedSubview(status)
+        launchPanel.addArrangedSubview(retry)
+        launchPanel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(launchPanel)
+        NSLayoutConstraint.activate([
+            launchPanel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            launchPanel.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+            launchPanel.widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -40),
+            retry.widthAnchor.constraint(greaterThanOrEqualToConstant: 110)
+        ])
+
+        // The local passcode screen has no dependency on network filters.
+        loadApp()
+        let ruleStore: WKContentRuleListStore? = WKContentRuleListStore.default()
+        ruleStore?.compileContentRuleList(
             forIdentifier: "MongflixPlayer", encodedContentRuleList: Self.contentRules
-        ) { [weak self, weak webView] rules, error in
-            guard let self = self, let webView = webView else { return }
+        ) { [weak webView] rules, error in
             if let rules = rules {
-                webView.configuration.userContentController.add(rules)
+                webView?.configuration.userContentController.add(rules)
             } else if let error = error {
                 NSLog("Mongflix content filter unavailable: %@", error.localizedDescription)
             }
-            // Navigation restrictions and the frame sandbox also work without the filter.
-            webView.loadFileURL(self.page, allowingReadAccessTo: self.assets)
         }
+    }
+
+    @objc private func loadApp() {
+        launchTimeout?.cancel()
+        launchPanel.isHidden = false
+        status.text = "Opening Mongflix…"
+        retry.isHidden = true
+        guard FileManager.default.fileExists(atPath: page.path) else {
+            showFailure("Mongflix is missing its web assets. Reinstall the app.")
+            return
+        }
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.showFailure("Mongflix took too long to open.")
+        }
+        launchTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+        appView.loadFileURL(page, allowingReadAccessTo: assets)
+    }
+
+    private func showFailure(_ message: String) {
+        launchTimeout?.cancel()
+        appView.isHidden = true
+        launchPanel.isHidden = false
+        status.text = message
+        retry.isHidden = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        launchTimeout?.cancel()
+        launchPanel.isHidden = true
+        webView.isHidden = false
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        guard !launchPanel.isHidden else { return }
+        showFailure("Mongflix couldn’t open. " + error.localizedDescription)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard !launchPanel.isHidden else { return }
+        showFailure("Mongflix couldn’t load. " + error.localizedDescription)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadApp()
     }
 
     // Deny new windows even when a tap would normally allow a popup.
@@ -74,7 +137,10 @@ final class MongflixViewController: UIViewController, WKNavigationDelegate, WKUI
             return
         }
         if target.isMainFrame {
-            let isApp = url.isFileURL && url.standardizedFileURL.path == page.path
+            // iOS can present the same app bundle with a /var or /private/var prefix.
+            // Only allow the local entry point inside the folder granted to loadFileURL.
+            let isApp = url.isFileURL && url.lastPathComponent == page.lastPathComponent
+                && url.deletingLastPathComponent().lastPathComponent == assets.lastPathComponent
             decisionHandler(isApp ? .allow : .cancel)
             return
         }
